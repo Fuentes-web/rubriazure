@@ -54,8 +54,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             case 'custom-query':
                 customQuery();
                 break;
-            case 'login':  // <-- NUEVA ACCIÓN LOGIN
+            case 'login':  // NUEVO LOGIN
                 loginUser();
+                break;
+            case 'register': // NUEVO REGISTRO
+                registerUser();
                 break;
         }
     }
@@ -76,7 +79,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['action'])) {
     exit;
 }
 
-// Funciones de la API
+// FUNCIONES PRINCIPALES
+
 function testConnection() {
     global $db_config;
     $conn = connectDB($db_config);
@@ -162,7 +166,7 @@ function customQuery() {
     echo json_encode($result);
 }
 
-// 🔐 NUEVA FUNCIÓN LOGIN
+// 🔐 LOGIN DE USUARIO
 function loginUser() {
     $username = $_POST['username'] ?? '';
     $password = $_POST['password'] ?? '';
@@ -174,17 +178,50 @@ function loginUser() {
 
     $result = executeQuery("SELECT * FROM usuarios WHERE username = $1", [$username]);
 
+    if (!$result['success']) {
+        echo json_encode(['success' => false, 'message' => 'Error en la consulta: ' . $result['error']]);
+        return;
+    }
+
     if ($result['rowCount'] === 0) {
         echo json_encode(['success' => false, 'message' => 'Usuario no registrado']);
         return;
     }
 
     $user = $result['data'][0];
-    if ($user['password'] === $password) {
+    $storedPassword = $user['password'];
+
+    if (password_verify($password, $storedPassword) || $storedPassword === $password) {
         echo json_encode(['success' => true, 'message' => 'Inicio de sesión exitoso']);
     } else {
         echo json_encode(['success' => false, 'message' => 'Contraseña incorrecta']);
     }
+}
+
+// 🧾 REGISTRO DE NUEVOS USUARIOS
+function registerUser() {
+    $username = $_POST['username'] ?? '';
+    $password = $_POST['password'] ?? '';
+
+    if (empty($username) || empty($password)) {
+        echo json_encode(['success' => false, 'message' => 'Debe ingresar usuario y contraseña']);
+        return;
+    }
+
+    // Verificar si ya existe
+    $exists = executeQuery("SELECT * FROM usuarios WHERE username = $1", [$username]);
+    if ($exists['rowCount'] > 0) {
+        echo json_encode(['success' => false, 'message' => 'El usuario ya existe']);
+        return;
+    }
+
+    $hash = password_hash($password, PASSWORD_BCRYPT);
+    $insert = executeQuery("INSERT INTO usuarios (username, password) VALUES ($1, $2)", [$username, $hash]);
+
+    if ($insert['success'])
+        echo json_encode(['success' => true, 'message' => 'Usuario registrado correctamente']);
+    else
+        echo json_encode(['success' => false, 'message' => 'Error al registrar usuario']);
 }
 ?>
 <!DOCTYPE html>
@@ -194,81 +231,117 @@ function loginUser() {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Web App PRD - Azure PHP</title>
 <style>
-/* ... estilos existentes ... */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        min-height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 20px;
+    }
+    .container {
+        background: white;
+        border-radius: 16px;
+        box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        padding: 40px;
+        max-width: 700px;
+        width: 100%;
+    }
+    h1 { color: #333; margin-bottom: 10px; font-size: 28px; }
+    .subtitle { color: #666; margin-bottom: 30px; font-size: 14px; }
+    button {
+        background: #667eea; color: white; border: none;
+        padding: 12px 24px; border-radius: 8px;
+        font-size: 14px; font-weight: 600; cursor: pointer;
+        transition: all 0.3s ease;
+    }
+    button:hover { background: #5568d3; transform: translateY(-2px); }
+    input { width: 100%; padding: 10px; margin-top: 5px; border: 2px solid #ddd; border-radius: 8px; }
+    .form-group { margin-bottom: 15px; }
+    #result { margin-top: 20px; padding: 20px; border-radius: 8px; display: none; white-space: pre-wrap; font-family: monospace; font-size: 14px; }
+    #result.success { background: #d4edda; border-left: 4px solid #28a745; color: #155724; }
+    #result.error { background: #f8d7da; border-left: 4px solid #dc3545; color: #721c24; }
+    .form-section { margin-top: 30px; padding-top: 30px; border-top: 2px solid #eee; }
 </style>
 </head>
 <body>
-    <div class="container">
-        <h1>🚀 Web App PRD - Azure PHP</h1>
-        <p class="subtitle">Ejercicio 3: Conectividad con PostgreSQL desde DMZ</p>
+<div class="container">
+    <h1>🚀 Web App PRD - Azure PHP</h1>
+    <p class="subtitle">Login y Registro con PostgreSQL</p>
 
-        <div class="status-box">
-            <h3>Login básico</h3>
-            <form onsubmit="login(event)">
-                <div class="form-group">
-                    <label>Usuario:</label>
-                    <input type="text" id="username" required>
-                </div>
-                <div class="form-group">
-                    <label>Contraseña:</label>
-                    <input type="password" id="password" required>
-                </div>
-                <button type="submit">🔐 Iniciar Sesión</button>
-            </form>
-        </div>
-
-        <div class="form-section">
-            <h3>Insertar Registro de Prueba</h3>
-            <form onsubmit="insertData(event)">
-                <div class="form-group">
-                    <label for="nombre">Nombre:</label>
-                    <input type="text" id="nombre" name="nombre" required>
-                </div>
-                <div class="form-group">
-                    <label for="descripcion">Descripción:</label>
-                    <textarea id="descripcion" name="descripcion" required></textarea>
-                </div>
-                <button type="submit">💾 Guardar en PostgreSQL</button>
-            </form>
-        </div>
-
-        <div id="result"></div>
+    <div class="form-section">
+        <h3>🔐 Iniciar Sesión</h3>
+        <form onsubmit="login(event)">
+            <div class="form-group">
+                <label>Usuario:</label>
+                <input type="text" id="usernameLogin" required>
+            </div>
+            <div class="form-group">
+                <label>Contraseña:</label>
+                <input type="password" id="passwordLogin" required>
+            </div>
+            <button type="submit">Ingresar</button>
+        </form>
     </div>
 
-    <script>
-    async function apiCall(endpoint, data = null) {
-        const formData = new FormData();
-        if (data) for (const key in data) formData.append(key, data[key]);
-        const response = await fetch(endpoint, { method: 'POST', body: formData });
-        return await response.json();
-    }
+    <div class="form-section">
+        <h3>🆕 Registrar Nuevo Usuario</h3>
+        <form onsubmit="register(event)">
+            <div class="form-group">
+                <label>Usuario:</label>
+                <input type="text" id="usernameRegister" required>
+            </div>
+            <div class="form-group">
+                <label>Contraseña:</label>
+                <input type="password" id="passwordRegister" required>
+            </div>
+            <button type="submit">Registrar</button>
+        </form>
+    </div>
 
-    async function login(event) {
-        event.preventDefault();
-        showLoading('Iniciando sesión...');
-        const username = document.getElementById('username').value;
-        const password = document.getElementById('password').value;
-        try {
-            const data = await apiCall('', { action: 'login', username, password });
-            if (data.success) showResult('✅ ' + data.message, 'success');
-            else showResult('❌ ' + data.message, 'error');
-        } catch (e) {
-            showResult('❌ Error: ' + e.message, 'error');
-        }
-    }
+    <div id="result"></div>
+</div>
 
-    function showResult(message, type) {
-        const resultDiv = document.getElementById('result');
-        resultDiv.innerHTML = message;
-        resultDiv.className = type;
-        resultDiv.style.display = 'block';
-    }
+<script>
+async function apiCall(data = {}) {
+    const formData = new FormData();
+    for (const key in data) formData.append(key, data[key]);
+    const res = await fetch('', { method: 'POST', body: formData });
+    return await res.json();
+}
 
-    function showLoading(message) {
-        const resultDiv = document.getElementById('result');
-        resultDiv.innerHTML = '<div class="loading"></div> ' + message;
-        resultDiv.style.display = 'block';
-    }
-    </script>
+async function login(e) {
+    e.preventDefault();
+    showLoading('Iniciando sesión...');
+    const username = document.getElementById('usernameLogin').value;
+    const password = document.getElementById('passwordLogin').value;
+    const data = await apiCall({ action: 'login', username, password });
+    showResult((data.success ? '✅ ' : '❌ ') + data.message, data.success ? 'success' : 'error');
+}
+
+async function register(e) {
+    e.preventDefault();
+    showLoading('Registrando usuario...');
+    const username = document.getElementById('usernameRegister').value;
+    const password = document.getElementById('passwordRegister').value;
+    const data = await apiCall({ action: 'register', username, password });
+    showResult((data.success ? '✅ ' : '❌ ') + data.message, data.success ? 'success' : 'error');
+}
+
+function showResult(message, type) {
+    const resultDiv = document.getElementById('result');
+    resultDiv.innerHTML = message;
+    resultDiv.className = type;
+    resultDiv.style.display = 'block';
+}
+
+function showLoading(message) {
+    const resultDiv = document.getElementById('result');
+    resultDiv.innerHTML = '<div class="loading"></div> ' + message;
+    resultDiv.style.display = 'block';
+}
+</script>
 </body>
 </html>
